@@ -1,4 +1,4 @@
-import {documentFilename} from './document-names.js';
+import {official,applyOfficials,attachPreview} from './review-tools.js';
 import {durationKeys,dateBasis,syncDuration,updateSharedField} from './form-state.js';
 import {people,personDisplayKeys} from './person-fields.js';
 import {applicationStatuses,workflowProgress,companyKeys} from './workflow-model.js';
@@ -57,7 +57,7 @@ function createView(article){
  const editor=node('div',undefined,'autofill-editor');editor.id='autofill-editor-'+article.id;editor.hidden=true;
  const status=node('p','','autofill-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  section.append(heading,intro,prepare,editor,status);
- if(workflow){const send=node('a','Send details to coordinator (Google Form)','resource-action secondary');send.href=window.OJT_RESOURCES.informationUrl;send.target='_blank';send.rel='noopener noreferrer';section.append(node('p','To send your details, complete the separate Google Form. Saving here only prepares your documents.','template-note'),send);}
+ if(workflow&&window.OJT_RESOURCES.informationUrl){const send=node('a','Send details to coordinator (Google Form)','resource-action secondary');send.href=window.OJT_RESOURCES.informationUrl;send.target='_blank';send.rel='noopener noreferrer';section.append(node('p','Saving here only prepares documents. To send your details, complete the Google Form.','template-note'),send);}
  if(article.id==='preparation'){intro.textContent='Use this only if the coordinator confirms a liability waiver is required. It does not replace parent or guardian consent or medical clearance. Prefill uses saved student and dean details; signatures and notarial entries stay blank.';}
  else if(article.id==='moa'){intro.textContent='Reuse saved company, student and institutional details. Add additional students only when the same MOA covers them. Review, download, and arrange the required signatures and notarization separately.';}
  const body=article.querySelector('.resource-step-body'),submit=article.querySelector('.resource-submit');
@@ -81,7 +81,7 @@ function createView(article){
  if(submit){submit.classList.add('autofill-submit');if(!workflow){submit.prepend(node('h4','After downloading: sign and submit'));submit.prepend(node('p','Finish your document','autofill-route'));} (body||article).append(submit);}
  let built=false, expanded=false, busy=false, template, form, preview, controls=[],rememberInput, storageNote, extraStudents=0;
  function setStatus(message){status.textContent=message;}
- function invalidate(){if(preview)preview.hidden=true;}
+ let release;function invalidate(){release?.();release=null;if(preview)preview.hidden=true;}
  function progress(){if(!workflow)return;const result=workflowProgress(article.id,state.values,confirmations[article.id]);window.dispatchEvent(new CustomEvent('sojt-workflow-progress',{detail:{step:article.id,...result}}));}
  function changed(key){
   const affected=new Set();
@@ -106,7 +106,13 @@ function createView(article){
   if(!template){editor.append(node('p','Autofill is not available for this document yet. You can still download the blank template below.'));return;}
   seedWaiverDuration();
   editor.append(node('p',templateLabel(template),'autofill-document-title'));
-  if(template.fields.includes('dean_name'))editor.append(node('p','Institutional names and designations are reused across these documents. Select the designation separately (including Atty.); enter the name without repeating its title. Confirm the current signatories with the department.','autofill-storage-note'));
+  if(!workflow){
+   try{applyOfficials(template,state.values,state.manifest);}
+   catch(e){editor.append(node('p',e.message,'autofill-status'));built=false;return;}
+   const info=node('details');info.append(node('summary','University signatories · set by the department'));
+   for(const k of template.fields.filter(official))info.append(node('p',fieldLabel(k)+': '+state.values[k]));
+   editor.append(info);
+  }
   const templateNote=template.id==='waiver'?'':template.note||((template.status==='approved')?'':'Prepared sample for coordinator review. Confirm the wording before official use.');if(templateNote&&!workflow)editor.append(node('p',templateNote,'autofill-template-note'));
   form=node('form',undefined,'autofill-form');form.noValidate=false;
   const fields=node('div',undefined,'autofill-fields');
@@ -114,7 +120,7 @@ function createView(article){
   extraStudents=state.values.additional_student_3?2:state.values.additional_student_2?Math.max(extraStudents,1):extraStudents;
   const seenGroups=new Set();
   const baseKeys=workflow&&article.id==='company'?companyKeys(template.fields,state.values.application_status):template.fields;
-  const displayKeys=personDisplayKeys(baseKeys);
+  const displayKeys=personDisplayKeys(baseKeys).filter(k=>!official(k));
   const fieldLabels=new Map();
   if(workflow&&article.id==='company'){
    const sourceLabel=node('label','Company selection','autofill-field');const source=node('select');source.append(new Option('Enter a new company','new'));for(const c of window.OJT_RESOURCES.companies)source.append(new Option(c.name,c.name));source.value=state.values.company_source||'new';sourceLabel.append(source);fields.append(sourceLabel);
@@ -131,6 +137,7 @@ function createView(article){
    if(Array.isArray(meta.options)&&meta.options.length){input=node('select');const empty=node('option',key.endsWith('_pronouns')?(meta.required!==false&&template.fields.includes(key)?'Choose pronouns':'Neutral / choose later'):'Choose an option');empty.value='';input.append(empty);for(const item of meta.options){const option=node('option',typeof item==='string'?item:item.label);option.value=typeof item==='string'?item:item.value;input.append(option);}}
    else if(meta.type==='textarea'){input=node('textarea');input.rows=3;input.maxLength=textLimit(key);label.classList.add('autofill-field-wide');}
    else{input=node('input');input.type=['date','month','email','tel','number','url'].includes(meta.type)?meta.type:'text';if(input.type!=='number')input.maxLength=textLimit(key);if(meta.type==='number'){input.min=String(meta.min??0);input.max=String(meta.max??10000);input.step=String(meta.step??1);}}
+   if(key==='recipient_title'){const dl=node('datalist');dl.id='positions-'+article.id;for(const role of ['Director','President','General Manager','Human Resources Manager','Chief Executive Officer','Department Head'])dl.append(new Option(role,role));input.setAttribute('list',dl.id);label.append(dl);input.placeholder='Choose or type exact position';}
    input.name=key;input.id='autofill-'+article.id+'-'+key;input.required=meta.required!==false&&template.fields.includes(key);if(workflow&&article.id==='company'&&state.values.application_status!=='Accepted')input.required=key==='company_name';input.value=state.values[key]||'';input.autocomplete='off';
    if(meta.pattern)input.pattern=meta.pattern;if(meta.placeholder)input.placeholder=meta.placeholder;else if(key==='event_title')input.placeholder='e.g. Supervised On-the-Job Training';
    function onFieldChange(){
@@ -182,25 +189,32 @@ function createView(article){
    if(!form.reportValidity())return;
    if(template.id==='waiver'&&seedWaiverDuration()?.needsReview){if(!window.confirm('Your custom waiver duration differs from newly saved or unchecked training dates. Have you reviewed it and want to keep this custom duration?'))return;state.values._waiver_date_basis=dateBasis(state.values);seedWaiverDuration();}
    busy=true;review.disabled=true;section.setAttribute('aria-busy','true');setStatus('Checking your document details…');
-   try{const {validateValues}=await import('./autofill-engine.js');if(workflow){if(article.id==='intent')validateValues(template.id,state.values,state.manifest);else {if(!applicationStatuses.includes(state.values.application_status))throw Error('Choose an application status.');const manifest=structuredClone(state.manifest);const t=manifest.templates.find(t=>t.id===template.id);t.fields=companyKeys(t.fields,state.values.application_status);if(state.values.application_status!=='Accepted')for(const key of t.fields)if(key!=='company_name')manifest.fields[key].required=false;validateValues(template.id,state.values,manifest);}confirmations[article.id]=true;saveRemembered();updateStorageUi();progress();setStatus('Information confirmed '+(state.remember?'on this browser':'for this tab')+'. No information was sent to the coordinator.');}else{validateValues(template.id,state.values,state.manifest);saveRemembered();updateStorageUi();showReview();}}
+   try{const {validateValues}=await import('./autofill-engine.js');if(workflow){if(article.id==='intent')validateValues(template.id,state.values,state.manifest);else {if(!applicationStatuses.includes(state.values.application_status))throw Error('Choose an application status.');const manifest=structuredClone(state.manifest);const t=manifest.templates.find(t=>t.id===template.id);t.fields=companyKeys(t.fields,state.values.application_status);if(state.values.application_status!=='Accepted')for(const key of t.fields)if(key!=='company_name')manifest.fields[key].required=false;validateValues(template.id,state.values,manifest);}confirmations[article.id]=true;saveRemembered();updateStorageUi();progress();setStatus('Information confirmed '+(state.remember?'on this browser':'for this tab')+'. No information was sent to the coordinator.');}else{applyOfficials(template,state.values,state.manifest);validateValues(template.id,state.values,state.manifest);saveRemembered();updateStorageUi();await showReview();}}
    catch(error){setStatus('Please check your details. '+(error?.message||'The document could not be checked. Try again.'));}
    finally{busy=false;review.disabled=false;section.removeAttribute('aria-busy');}
   });
   built=true;seedWaiverDuration();updateStorageUi();
  }
- function showReview(){
+ async function showReview(){invalidate();
   preview.replaceChildren(node('h5','Check before downloading'));
   const list=node('dl',undefined,'autofill-review-list');const snapshot={};for(const key of template.fields){if(key.startsWith('additional_student_')&&!state.values[key])continue;snapshot[key]=(state.values[key]||(getFields()[key]?.fallback?state.values[getFields()[key].fallback]:'')||'').trim();list.append(node('dt',fieldLabel(key)),node('dd',snapshot[key]||(key.endsWith('_pronouns')?'They/them (neutral default)':'Not provided')));}snapshot.student_number=state.values.student_number||snapshot.student_number||'';preview.append(list);
+  const {prepareDownload}=await import('./autofill-engine.js');
+  const frozen=JSON.stringify(state.values);
+  const pdf=await prepareDownload(template.id,snapshot,'pdf');
+  if(frozen!==JSON.stringify(state.values))throw Error('Details changed. Review again.');
+  release=attachPreview(preview,pdf.blob);
+  list.querySelectorAll('dd').forEach(d=>{d.style.background='#fff0bf';d.style.padding='2px 5px';});
+
   preview.append(node('p','Check names, dates and company details carefully. Downloading does not count as submission, approval or completed training.','autofill-review-note'));
-  const confirmation=node('label',undefined,'autofill-remember');const checked=node('input');checked.type='checkbox';confirmation.append(checked,node('span','I have checked these details and understand that signatures and approvals must be completed separately.'));preview.append(confirmation);
+  const confirmation=node('label',undefined,'autofill-remember');const checked=node('input');checked.type='checkbox';confirmation.append(checked,node('span','I reviewed the names, positions and document details. I will obtain all required signatures separately.'));preview.append(confirmation);
   const buttons=node('div',undefined,'autofill-buttons');const downloadButtons=[];
-  for(const format of template.formats||['docx','pdf']){if(!['docx','pdf'].includes(format))continue;const download=node('button',format==='docx'?'Download Word':'Download PDF','resource-action');download.type='button';download.disabled=true;downloadButtons.push(download);download.addEventListener('click',()=>{if(checked.checked)generate(snapshot,format);});buttons.append(download);}
+  for(const format of ['pdf','docx'].filter(f=>template.formats?.includes(f))){if(!['docx','pdf'].includes(format))continue;const download=node('button',format==='docx'?'Download Word':'Download PDF','resource-action');download.type='button';download.disabled=true;downloadButtons.push(download);download.addEventListener('click',()=>{if(checked.checked)generate(snapshot,format,pdf);});buttons.append(download);}
   checked.addEventListener('change',()=>downloadButtons.forEach(b=>b.disabled=!checked.checked));
-  const edit=node('button','Edit details','resource-action secondary');edit.type='button';edit.onclick=()=>{preview.hidden=true;controls[0]?.[1].focus();};buttons.append(edit);preview.append(buttons);preview.hidden=false;setStatus('Check the review confirmation, then choose Word or PDF to download.');preview.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
+  const edit=node('button','Edit details','resource-action secondary');edit.type='button';edit.onclick=()=>{invalidate();controls[0]?.[1].focus();};buttons.append(edit);preview.append(buttons);preview.hidden=false;setStatus('Check the review confirmation, then choose Word or PDF to download.');preview.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});
  }
- async function generate(snapshot,format){
+ async function generate(snapshot,format,pdf){
   if(busy)return;busy=true;section.setAttribute('aria-busy','true');const allButtons=[...section.querySelectorAll('button,input,select,textarea')];const disabledStates=allButtons.map(e=>e.disabled);allButtons.forEach(e=>e.disabled=true);setStatus('Preparing your '+(format==='docx'?'Word document':'PDF')+'…');
-  try{const {prepareDownload}=await import('./autofill-engine.js');const result=await prepareDownload(template.id,snapshot,format);const blob=result instanceof Blob?result:result.blob;if(!(blob instanceof Blob)||!blob.size)throw Error('No document was generated. Please try again.');const filename=result.filename||'SOJT-'+template.id+'.'+format;
+  try{const {prepareDownload}=await import('./autofill-engine.js');const result=format==="pdf"?pdf:await prepareDownload(template.id,snapshot,format);const blob=result instanceof Blob?result:result.blob;if(!(blob instanceof Blob)||!blob.size)throw Error('No document was generated. Please try again.');const filename=result.filename||'SOJT-'+template.id+'.'+format;
    const url=URL.createObjectURL(blob);const link=node('a');link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);setStatus('Your '+(format==='docx'?'Word document':'PDF')+' is ready. Check your browser’s downloads. Complete any required signatures before submission.');
   }catch(error){setStatus('Could not prepare the document. '+(error?.message||'Check your connection and try again.'));}
   finally{busy=false;section.removeAttribute('aria-busy');allButtons.forEach((e,i)=>e.disabled=disabledStates[i]);}
@@ -216,19 +230,18 @@ function createView(article){
 const dialog=document.getElementById('level-dialog');const content=document.getElementById('level-content');
 if(dialog&&content){const observer=new MutationObserver(mount);observer.observe(content,{childList:true});observer.observe(dialog,{attributes:true,attributeFilter:['open']});mount();}
 
-// Match manual downloads to the same filename used by generated documents.
 document.addEventListener('click',async event=>{
  const link=event.target.closest?.('#level-content a[download]');if(!link)return;
  event.preventDefault();
  try{
   if(!state.manifest)await loadManifest();
+  const {documentFilename}=await import('./document-names.js');
   const id=new URL(link.href).pathname.split('/').pop().replace(/\.docx$/,'');
-  const filename=documentFilename(id,state.values,'docx',document.querySelector('#reporting-month')?.value);
-  const a=document.createElement('a');a.href=link.href;a.download=filename;document.body.append(a);a.click();a.remove();
+  const a=document.createElement('a');a.download=documentFilename(id,state.values,'docx',document.querySelector('#reporting-month')?.value);a.href=link.href;document.body.append(a);a.click();a.remove();
  }catch(error){window.alert(error.message);}
 });
-document.addEventListener('sojt-name-preview',e=>{
+document.addEventListener('sojt-name-preview',async e=>{
  const {doc,output,month}=e.detail;
- const render=()=>{try{output.textContent='Signed PDF filename: '+documentFilename(doc,state.values,'pdf',month);}catch(error){output.textContent=error.message;}};
- if(!state.manifest)loadManifest().then(render).catch(()=>{});else render();
+ try{if(!state.manifest)await loadManifest();const {documentFilename}=await import('./document-names.js');output.textContent='Signed PDF filename: '+documentFilename(doc,state.values,'pdf',month);}
+ catch(error){output.textContent=error.message;}
 });
