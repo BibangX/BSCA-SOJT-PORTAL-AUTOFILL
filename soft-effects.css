@@ -1,0 +1,92 @@
+/* SOJT — load after autofill.css */
+.student-resource-page {
+  --sojt-ring: #98582f;
+  --sojt-halo: rgb(177 116 45 / 14%);
+  --sojt-lift: 0 3px 9px rgb(78 43 20 / 12%);
+  --sojt-speed: 155ms;
+}
+.student-resource-page ::selection { background:#f4dba8; color:#492929 }
+.student-resource-page :is(a,button,summary,input,textarea,select) {
+  -webkit-tap-highlight-color: rgb(171 113 37 / 12%);
+  transition: border-color var(--sojt-speed) ease, background-color var(--sojt-speed) ease,
+    box-shadow var(--sojt-speed) ease, color var(--sojt-speed) ease;
+}
+.student-resource-page summary { border-radius: 8px }
+.student-resource-page :is(input[type=checkbox],input[type=radio]) { accent-color:#812d40 }
+.student-resource-page :is(a,button,summary,input,textarea,select,[tabindex]):focus-visible {
+  outline: 2px solid var(--sojt-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fff9eb,0 0 0 5px var(--sojt-halo);
+}
+.student-resource-page :is(input:not([type=checkbox],[type=radio],[type=submit],[type=button]),textarea,select):focus {
+  outline: 2px solid transparent;
+  border-color: var(--sojt-ring);
+  box-shadow: 0 0 0 3px var(--sojt-halo);
+}
+.student-resource-page :is(input,textarea,select):is([aria-invalid=true],:user-invalid) {
+  border-color:#a32f42;
+  box-shadow:0 0 0 3px rgb(161 42 58 / 12%);
+}
+.student-resource-page :is(button,a)[aria-pressed=true] {
+  box-shadow: inset 0 -2px #b57b31;
+}
+.student-resource-page .pirate-map .level-stop:is(:focus,:active) {
+  outline: 2px solid transparent;
+  box-shadow: none;
+}
+.student-resource-page .pirate-map .level-stop :is(.pirate-level-icon,.level-name) {
+  transition:filter 180ms ease;
+}
+.student-resource-page .pirate-map .level-stop:focus-visible .level-name {
+  filter:drop-shadow(0 0 1px #502018) drop-shadow(0 0 3px #fff1ad);
+  text-decoration:underline 2px #793343;
+  text-underline-offset: 3px;
+}
+@media (hover:hover) and (pointer:fine) {
+  .student-resource-page :is(button:not(.level-stop),a.resource-action,.resource-jumps a,.briefing-start,.resource-start):hover:not(:disabled,:focus-visible,[aria-disabled=true]) {
+    box-shadow: var(--sojt-lift),inset 0 0 0 1000px rgb(227 174 88 / 9%);
+  }
+  .student-resource-page summary:hover {color:#84334a}
+  .student-resource-page :is(input,select,textarea):hover:not(:disabled,:focus,:user-invalid,[aria-invalid=true]) {
+    border-color:#b89461;
+  }
+  .student-resource-page .pirate-map .level-stop:hover .pirate-level-icon {
+    filter:drop-shadow(0 1px 4px #ffe7aa90) drop-shadow(0 3px 3px #4424163d);
+  }
+  .student-resource-page .pirate-map .level-stop:hover .level-name {filter:brightness(1.045)}
+}
+.student-resource-page :is(button:not(.level-stop),a.resource-action,summary):active:not(:disabled) {
+  box-shadow: inset 0 1px 4px rgb(76 35 15 / 16%);
+}
+.student-resource-page .pirate-map .level-stop:active .pirate-level-icon {filter:brightness(.94)}
+@media (prefers-reduced-motion:reduce) {
+  .student-resource-page :is(a,button,summary,input,textarea,select,.level-name,.pirate-level-icon) {transition:none!important}
+}
+@media (forced-colors:active) {
+  .student-resource-page :focus-visible {outline:2px solid Highlight!important;outline-offset:2px!important}
+}
+
+/* Confirmation rows: keep feedback local to the checkbox. */
+#level-dialog #level-content :is(label, [role="group"], div:has(> input[type="checkbox"]), .resource-submit div:has(> label:only-child)):has(input[type="checkbox"]) {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#level-dialog #level-content label:has(input[type="checkbox"]) {
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 150ms ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  #level-dialog #level-content label:has(input[type="checkbox"]):hover {
+    background-color: rgb(159 103 33 / 5%) !important;
+  }
+}
+#level-dialog #level-content input[type="checkbox"]:focus-visible {
+  outline: 2px solid #87394a !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+@media (forced-colors:active) {
+  #level-dialog #level-content input[type="checkbox"]:focus-visible {outline-color:Highlight!important}
+}
