@@ -76,6 +76,16 @@ function createView(article){
   }
   section.append(alternative);
  }
+ if(article.id==='preparation'){
+  const panel=node('section',undefined,'autofill-panel');
+  for(const old of article.querySelectorAll('.resource-step-actions a,.resource-step-actions .pending-template')){
+   if(/parent.*consent/i.test(old.textContent+' '+(old.getAttribute('href')||''))){
+    const note=old.nextElementSibling;if(note?.classList.contains('template-note'))note.remove();old.remove();
+   }
+  }
+  (body||article).append(panel);
+  import('./consent.js').then(({mountConsent})=>mountConsent(panel,async()=>{await loadManifest();return state.values})).catch(()=>panel.textContent='Consent form unavailable. Reload the portal.');
+ }
  const remainingMaterials=article.querySelector('.autofill-other-materials');
  (body||article).append(section);if(remainingMaterials)(body||article).append(remainingMaterials);
  if(submit){submit.classList.add('autofill-submit');if(!workflow){submit.prepend(node('h4','After downloading: sign and submit'));submit.prepend(node('p','Finish your document','autofill-route'));} (body||article).append(submit);}
