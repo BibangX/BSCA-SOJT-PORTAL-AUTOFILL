@@ -19,7 +19,16 @@ const fieldLabel = key => getFields()[key]?.label || key.replaceAll('_',' ');
 const textLimit = key => Math.min(Number(getFields()[key]?.maxLength)||250, 3000);
 function storageAvailable(action){try{return action(window.localStorage);}catch{return undefined;}}
 function removeRemembered(){try{window.localStorage.removeItem(storageKey);return true;}catch{return false;}}
+let saveTimer;
+function queueSave(){
+ if(!state.remember)return;
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(saveRemembered,300);
+}
+window.addEventListener('pagehide',()=>{if(saveTimer)saveRemembered()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)saveRemembered()});
 function saveRemembered(){
+ clearTimeout(saveTimer);saveTimer=null;
  if(!state.remember)return;
  try{window.localStorage.setItem(storageKey, JSON.stringify({version:1,values:state.values,confirmations}));state.storageMessage='Details are saved on this browser. Use Clear all details on a shared device.';}
  catch{state.remember=false;state.storageMessage='This browser could not save details. They remain available only in this tab.';}
@@ -90,15 +99,15 @@ function createView(article){
  (body||article).append(section);if(remainingMaterials)(body||article).append(remainingMaterials);
  if(submit){submit.classList.add('autofill-submit');if(!workflow){submit.prepend(node('h4','After downloading: sign and submit'));submit.prepend(node('p','Finish your document','autofill-route'));} (body||article).append(submit);}
  let built=false, expanded=false, busy=false, template, form, preview, controls=[],rememberInput, storageNote, extraStudents=0;
- function setStatus(message){status.textContent=message;}
+ function setStatus(message){if(status.textContent!==message)status.textContent=message;}
  let release;function invalidate(){release?.();release=null;if(preview)preview.hidden=true;}
  function progress(){if(!workflow)return;const result=workflowProgress(article.id,state.values,confirmations[article.id]);window.dispatchEvent(new CustomEvent('sojt-workflow-progress',{detail:{step:article.id,...result}}));}
  function changed(key){
   const affected=new Set();
   if(key){for(const id of ['intent','company'])if(state.manifest?.templates.find(t=>t.id===id)?.fields.includes(key))affected.add(id);}
   else if(workflow)affected.add(article.id);
-  for(const id of affected){confirmations[id]=false;const result=workflowProgress(id,state.values,false);window.dispatchEvent(new CustomEvent('sojt-workflow-progress',{detail:{step:id,...result}}));}
-  progress();
+  for(const id of affected){if(key&&confirmations[id]===false)continue;confirmations[id]=false;const result=workflowProgress(id,state.values,false);window.dispatchEvent(new CustomEvent('sojt-workflow-progress',{detail:{step:id,...result}}));}
+  if(!key&&!affected.has(article.id))progress();
  }
  function seedWaiverDuration(){
   if(template?.id!=='waiver')return;
@@ -150,16 +159,22 @@ function createView(article){
    if(key==='recipient_title'){const dl=node('datalist');dl.id='positions-'+article.id;for(const role of ['Director','President','General Manager','Human Resources Manager','Chief Executive Officer','Department Head'])dl.append(new Option(role,role));input.setAttribute('list',dl.id);label.append(dl);input.placeholder='Choose or type exact position';}
    input.name=key;input.id='autofill-'+article.id+'-'+key;input.required=meta.required!==false&&template.fields.includes(key);if(workflow&&article.id==='company'&&state.values.application_status!=='Accepted')input.required=key==='company_name';input.value=state.values[key]||'';input.autocomplete='off';
    if(meta.pattern)input.pattern=meta.pattern;if(meta.placeholder)input.placeholder=meta.placeholder;else if(key==='event_title')input.placeholder='e.g. Supervised On-the-Job Training';
+   const isName=people.some(person=>person.name===key);
+   if(isName)input.placeholder='Maria L. Santos';
    function onFieldChange(){
+    if(input.value===state.values[key])return;
     const reset=updateSharedField(state.values,key,input.value);
     if(reset){const control=controls.find(([k])=>k===reset)?.[1];if(control)control.value='';}
-    changed(key);input.setCustomValidity('');invalidate();seedWaiverDuration();saveRemembered();updateStorageUi();
+    changed(key);input.setCustomValidity('');invalidate();if(['start_date','end_date','waiver_duration'].includes(key))seedWaiverDuration();queueSave();
     setStatus(reset?'Name changed. Check this person’s pronouns again. Blank optional pronouns use neutral wording.':workflow?'Draft updated. Confirm your information when ready.':'Draft updated. Review your details before downloading.');
    }
    input.addEventListener('input',onFieldChange);
-   input.addEventListener('change',onFieldChange);
+   input.addEventListener('change',()=>{
+    if(isName)input.value=input.value.trim().replace(/\s+/g,' ');
+    onFieldChange();
+   });
    label.append(input);
-   if(meta.help&&!key.endsWith('_pronouns')){const help=node('small',meta.help);help.id=input.id+'-help';input.setAttribute('aria-describedby',help.id);label.append(help);}
+   if(isName||meta.help&&!key.endsWith('_pronouns')){const help=node('small',isName?'First name • Middle initial (if any) • Surname • Suffix (if any). Example: Maria L. Santos':meta.help);help.id=input.id+'-help';input.setAttribute('aria-describedby',help.id);label.append(help);}
    controls.push([key,input]);fields.append(label);fieldLabels.set(key,label);
    if(['additional_student_2','additional_student_3'].includes(key)){const ordinal=key==='additional_student_2'?1:2;additionalLabels.push({ordinal,label,input,key});label.hidden=ordinal>extraStudents;}
   }
@@ -238,10 +253,13 @@ function createView(article){
  return {sync(){if(busy)return;progress();if(state.manifest&&expanded&&!built)build();else if(built)updateValues();}};
 }
 const dialog=document.getElementById('level-dialog');const content=document.getElementById('level-content');
-if(dialog&&content){const observer=new MutationObserver(mount);observer.observe(content,{childList:true});observer.observe(dialog,{attributes:true,attributeFilter:['open']});mount();}
+if(dialog&&content){
+ const pause=node('style','body:has(#level-dialog[open]) :is(.pirate-map,.pirate-briefing) * {animation-play-state:paused!important}');
+ document.head.append(pause);
+ dialog.addEventListener('close',()=>{if(saveTimer)saveRemembered()});const observer=new MutationObserver(mount);observer.observe(content,{childList:true});observer.observe(dialog,{attributes:true,attributeFilter:['open']});mount();}
 
 document.addEventListener('click',async event=>{
- const link=event.target.closest?.('#level-content a[download]');if(!link)return;
+ const link=event.target.closest?.('#level-content a[download]');if(!link||link.protocol==="blob:"||link.dataset.manualConsent)return;
  event.preventDefault();
  try{
   if(!state.manifest)await loadManifest();

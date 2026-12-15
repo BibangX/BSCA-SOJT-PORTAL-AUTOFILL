@@ -29,27 +29,37 @@ export function mountConsent(panel,getValues){
  add(panel,'p','Complete the official OSDS form, review it, then print for signing and notarization. The waiver is separate.');
  const open=add(panel,'button','Prefill consent form →');open.className='resource-action';open.type='button';
  const form=add(panel,'form','');form.className='autofill-editor';form.hidden=true;form.autocomplete='off';
+ const grid=add(form,'div','');grid.className='autofill-fields';
  const inputs={};
  fields.forEach(([k,label],i)=>{
-  if(i===4)add(form,'p','Optional • Leave uncertain details blank. ID details stay in this form until you close the level or clear it. They appear in the PDF if entered.');
-  const l=add(form,'label',label);l.style.display='block';
-  const input=inputs[k]=add(l,'input','');input.type='text';input.required=i<4;input.maxLength=160;input.style.cssText='display:block;width:100%;box-sizing:border-box;padding:.55rem;margin:.25rem 0 .75rem';
+  if(i===4)add(grid,'p','Optional • Leave uncertain details blank. ID details stay in this form until you close the level or clear it. They appear in the PDF if entered.').className='autofill-field-wide';
+  const l=add(grid,'label','');l.className='autofill-field';add(l,'span',label+(i<4?' *':''));
+  const input=inputs[k]=add(l,'input','');input.type='text';input.required=i<4;input.maxLength=160;
+  if(k.endsWith('_name')){
+   input.placeholder='Maria L. Santos';
+   add(l,'small','First name • Middle initial (if any) • Surname • Suffix (if any). Example: Maria L. Santos');
+   input.onchange=()=>input.value=input.value.trim().replace(/\s+/g,' ');
+  }else input.placeholder=({academic_year:'2026–2027',date:'15 Jan 2027',when:'12 Mar 2025',place:'Iligan City',city:'Iligan',issued:'Iligan City'})[k]||'';
  });
- const preview=add(form,'button','Review PDF');preview.className='resource-action';
- const clear=add(form,'button','Clear form');clear.type='button';clear.className='resource-action secondary';
+ const buttons=add(form,'div','');buttons.className='autofill-buttons';buttons.style.marginTop='1rem';
+ const preview=add(buttons,'button','Review PDF');preview.className='resource-action';
+ const clear=add(buttons,'button','Clear form');clear.type='button';clear.className='resource-action secondary';
  const msg=add(panel,'p','');msg.setAttribute('role','status');
  const result=add(panel,'div','');
- const blank=add(panel,'a','Open blank consent PDF');blank.href=source;blank.target='_blank';blank.rel='noopener';
+ const manual=add(panel,'details','');manual.className='autofill-manual';
+ add(manual,'summary','Prefer to fill it manually? Download the blank template');
+ add(manual,'p','Replace the blanks in Word. Check the layout on legal paper before printing.');
+ const blank=add(manual,'a','Download blank Word template');blank.href=new URL('./templates/parent-consent.docx',import.meta.url);blank.download='Parent-or-guardian-consent.docx';blank.dataset.manualConsent='yes';blank.className='resource-action secondary';
  let url,version=0;
- function reset(){version++;if(url)URL.revokeObjectURL(url);result.replaceChildren();msg.textContent=''}
+ function reset(){version++;if(url)URL.revokeObjectURL(url);if(result.firstChild)result.replaceChildren();if(msg.textContent)msg.textContent=''}
  form.oninput=reset;
- clear.onclick=()=>{reset();form.reset()};
+ function empty(){reset();form.reset()} clear.onclick=()=>{if(confirm('Clear this consent form? Other forms will stay unchanged.'))empty()};
  open.onclick=async()=>{
   form.hidden=!form.hidden;open.textContent=form.hidden?'Prefill consent form →':'Hide consent fields';
   if(form.hidden){reset();return}
   try{const v=await getValues();for(const k of ['student_full_name','academic_year','guardian_name'])inputs[k].value ||= v[k]||''}catch{msg.textContent='Enter your details manually.'}
  };
- document.getElementById('level-dialog')?.addEventListener('close',()=>{clear.click();form.hidden=true;open.textContent='Prefill consent form →'});
+ document.getElementById('level-dialog')?.addEventListener('close',()=>{empty();form.hidden=true;open.textContent='Prefill consent form →'});
  form.onsubmit=async e=>{
   e.preventDefault();reset();const n=version;preview.disabled=true;
   try{
@@ -62,7 +72,7 @@ export function mountConsent(panel,getValues){
    if(version!==n)return;
    url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
    const frame=add(result,'iframe','');frame.title='Consent preview';frame.src=url;frame.style.cssText='width:100%;height:55vh;border:0';
-   const link=add(result,'a','Open preview in new tab');link.href=url;link.target='_blank';link.rel='noopener';
+   const link=add(result,'a','Open preview in new tab');link.className='resource-action secondary';link.href=url;link.target='_blank';link.rel='noopener';
    add(result,'p','Check the names, dates and address. Print at original size (8.5 × 14 inches). Submit the signed, notarized copy only.');
    const save=add(result,'a','Download consent PDF');save.download=name;save.href=url;save.className='resource-action';
   }catch(err){if(n===version)msg.textContent=err.message}finally{preview.disabled=false}
